@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>منبّه القسط</title>
+<meta name="claude:search" content="تطبيق بسيط للعميل يذكّره بموعد القسط الشهري لوثيقة التأمين على الحياة. يختار العميل تاريخ القسط فقط فيظهر عدّاد بالأيام المتبقية ويذكّره قبل الموعد، مع إضافة تذكير شهري لتقويم الهاتف. بتصميم أخضر وأبيض. يشبه تذكير فواتير.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b6b3a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="منبّه القسط">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --green:#0b6b3a; --green-d:#08502b; --green-l:#e6f3ec; --ink:#16241c; --muted:#5b6b61; --line:#d6e3db;
+  --warn:#8a6100; --warn-bg:#fcefc7; --bad:#b3261e; --bad-bg:#fbe0dd;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font-family:Cairo,Tahoma,"Segoe UI",sans-serif;font-size:18px;line-height:1.6;min-height:100vh}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--green);z-index:10}
+button,input{font:inherit;color:inherit}
+.wrap{max-width:520px;margin:0 auto}
+header{background:var(--green);color:#fff;padding:18px 18px 34px;text-align:center}
+header h1{margin:0;font-size:20px;font-weight:700}
+.hero .big{font-size:92px;font-weight:800;line-height:1.05;margin-top:14px}
+.hero .cap{font-size:21px;font-weight:700}
+.hero .who{font-size:15px;opacity:.9;margin-top:2px}
+.hero.late .big,.hero.late .cap{color:#ffd2cd}
+.hero.none .cap{font-size:20px;margin-top:14px}
+main{padding:20px 18px 40px}
+.panel{border:1px solid var(--line);border-radius:16px;padding:16px;background:#fff}
+.panel.soft{background:var(--green-l);border-color:transparent}
+label{display:block;font-weight:700;margin:0 0 8px}
+.dg{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+select{width:100%;padding:13px 8px;border:2px solid var(--line);border-radius:12px;background:#fff;font-size:17px}
+.btn{display:block;width:100%;text-align:center;border:2px solid var(--green);background:#fff;color:var(--green);border-radius:12px;padding:13px 14px;cursor:pointer;font-weight:700;font-size:17px;text-decoration:none;margin-top:10px}
+.btn.primary{background:var(--green);color:#fff}
+.btn.link{border:0;background:transparent;color:var(--muted);font-size:15px;font-weight:600;text-decoration:underline;margin-top:6px}
+.btn:focus-visible,select:focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+.badge{display:inline-block;padding:3px 14px;border-radius:99px;font-weight:700;font-size:15px;background:var(--green-l);color:var(--green-d)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.hint{font-size:14px;color:var(--muted);margin:10px 0 0}
+.err{color:var(--bad);font-size:15px;min-height:22px;margin:8px 0 0}
+.row2{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:var(--green-d);color:#fff;padding:10px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>منبّه القسط</h1>
+  <div class="hero none" id="hero"></div>
+</div></header>
+<main><div class="wrap" id="view"></div></main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const KEY='aqsat_simple_v1', NKEY='aqsat_simple_notified_v1', DKEY='aqsat_simple_day_v1';
+const $=id=>document.getElementById(id);
+function load(k,fb){try{const v=localStorage.getItem(k);return v?JSON.parse(v):fb}catch(e){return fb}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('تعذّر الحفظ على الجهاز')}}
+let due=load(KEY,null), editing=false;
+
+const DAY=864e5;
+function today(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
+function parse(s){const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)}
+function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function addMonth(s){const d=parse(s),day=Number(load(DKEY,0))||d.getDate();const t=new Date(d.getFullYear(),d.getMonth()+1,1);const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();t.setDate(Math.min(day,last));return iso(t)}
+function diff(s){return Math.round((parse(s)-today())/DAY)}
+function fmt(s){return parse(s).toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
+function label(n){if(n<0)return 'متأخر '+(-n)+(-n===1?' يوم':-n===2?' يومين':' أيام');if(n===0)return 'القسط النهارده';if(n===1)return 'القسط بكرة';if(n===2)return 'باقي يومين';return 'باقي '+n+(n<=10?' أيام':' يوم')}
+function calLink(s){
+  const d=s.replace(/-/g,''),e=iso(new Date(parse(s).getTime()+DAY)).replace(/-/g,'');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('موعد قسط التأمين')+'&dates='+d+'/'+e+'&recur='+encodeURIComponent('RRULE:FREQ=MONTHLY');
+}
+
+function dateSel(val){
+  const p=val?val.split('-').map(Number):[0,0,0];
+  const M=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  
+  const opt=(v,t,s)=>`<option value="${v}"${v===s?' selected':''}>${t}</option>`;
+  let d='<option value="">يوم</option>',m='<option value="">شهر</option>';
+  for(let i=1;i<=31;i++)d+=opt(i,i,p[2]);
+  M.forEach((n,i)=>m+=opt(i+1,(i+1)+' - '+n,p[1]));
+  
+  return `<div class="dg"><select id="sd" aria-label="اليوم">${d}</select><select id="sm" aria-label="الشهر">${m}</select></div>`;
+}
+function render(){
+  const h=$('hero'),v=$('view');
+  if(!due||editing){
+    h.className='hero none';h.innerHTML='<div class="cap">'+(due?'عدّل تاريخ القسط':'اختار تاريخ قسطك وأنا هفكّرك كل شهر')+'</div>';
+    v.innerHTML=`<div class="panel"><label>تاريخ الوثيقة (يوم / شهر)</label>${dateSel(due)}
+      <p class="err" id="err"></p><button class="btn primary" id="save" style="margin-top:0">حفظ</button>
+      ${due?'<button class="btn link" id="cancel">إلغاء</button>':''}</div>
+      <p class="hint">اكتب يوم وشهر موعد وثيقتك، وهنفكّرك كل شهر في نفس اليوم.</p>`;
+    $('save').onclick=()=>{const dd=+$('sd').value,mm=+$('sm').value;if(!dd||!mm){$('err').textContent='اختار اليوم والشهر.';return}if(dd>new Date(2024,mm,0).getDate()){$('err').textContent='اليوم ده مش موجود في الشهر ده.';return}const t0=today(),mk=y=>{const x=new Date(y,mm-1,dd);return x.getMonth()!==mm-1?new Date(y,mm,0):x};let dt=mk(t0.getFullYear());if(dt>t0)dt=mk(t0.getFullYear()-1);save(DKEY,dd);let s0=iso(dt);while(diff(s0)<0)s0=addMonth(s0);due=s0;editing=false;save(KEY,due);render();checkNotify();toast('تم الحفظ')};
+    if($('cancel'))$('cancel').onclick=()=>{editing=false;render()};
+    return;
+  }
+  const n=diff(due),cls=n<0?'bad':n<=7?'warn':'';
+  h.className='hero'+(n<0?' late':'');
+  h.innerHTML=`<div class="big">${n<0?-n:n}</div><div class="cap">${n<0?'يوم تأخير في القسط':n===0?'القسط النهارده!':'يوم على القسط الجاي'}</div><div class="who">${fmt(due)}</div>`;
+  v.innerHTML=`<div class="row2"><span class="badge ${cls}">${label(n)}</span></div>
+    <button class="btn primary" id="paid" style="margin-top:0">دفعت القسط</button>
+    <a class="btn" target="_blank" rel="noopener" href="${calLink(due)}">ضيف تذكير شهري لتقويم الموبايل</a>
+    <button class="btn" id="notif">فعّل الإشعارات</button>
+    <button class="btn link" id="edit">تعديل التاريخ</button>
+    <div class="panel soft" style="margin-top:14px"><p class="hint" style="margin:0">زر التقويم بيخلّي التذكير يوصلك كل شهر حتى لو التطبيق مقفول. الإشعارات بتظهر لما تفتح التطبيق.</p></div>`;
+  $('paid').onclick=()=>{const b=$('paid');
+    if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='تأكيد الدفع؟';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='دفعت القسط'}},3000);return}
+    due=addMonth(due);save(KEY,due);render();toast('تم. القسط الجاي: '+fmt(due))};
+  $('edit').onclick=()=>{editing=true;render()};
+  $('notif').onclick=async()=>{
+    if(!('Notification' in window)){toast('المتصفح لا يدعم الإشعارات');return}
+    const r=await Notification.requestPermission();toast(r==='granted'?'تم تفعيل الإشعارات':'لم يتم السماح بالإشعارات');if(r==='granted')checkNotify()};
+}
+function checkNotify(){
+  if(!due||!('Notification' in window)||Notification.permission!=='granted')return;
+  const n=diff(due),k=due,sent=load(NKEY,{}),t=iso(today());
+  if(([7,3,0].includes(n)||(n<0&&(-n)%2===0))&&sent[k]!==t){try{new Notification('تذكير بقسط التأمين',{body:label(n)});sent[k]=t;save(NKEY,sent)}catch(e){}}
+}
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+render();checkNotify();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!editing){render();checkNotify()}});
+</script>
+</body>
+</html>
